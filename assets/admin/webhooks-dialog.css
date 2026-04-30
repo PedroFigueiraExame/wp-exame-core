@@ -1,0 +1,10 @@
+.ui-dialog .ui-dialog-buttonpane .button.httfox-button-danger {
+  background: #b32d2e;
+  border-color: #b32d2e;
+}
+
+.ui-dialog .ui-dialog-buttonpane .button.httfox-button-danger:hover,
+.ui-dialog .ui-dialog-buttonpane .button.httfox-button-danger:focus {
+  background: #8a2424;
+  border-color: #8a2424;
+}

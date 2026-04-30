@@ -1,0 +1,2 @@
+<?php
+// Solence is golden
