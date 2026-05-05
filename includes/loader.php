@@ -24,6 +24,18 @@ foreach ([
   'admin/webhooks-pages.php',
   'admin/webhooks-actions.php',
   // END - > Webhooks
+  // BEGIN - Terms
+  'infra/terms-store.php',
+  'infra/curated-terms-store.php',
+  'infra/curated-terms-rest.php',
+  'infra/gemini.php',
+  'infra/terms-curator.php',
+  'infra/terms-rest.php',
+  'admin/terms-pages.php',
+  'admin/curated-terms-pages.php',
+  'admin/terms-actions.php',
+  'admin/terms-ajax.php',
+  // END - Terms
 ] as $file) {
   $path = $base . $file;
   if ( file_exists($path) ) require_once $path;
