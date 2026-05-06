@@ -75,16 +75,26 @@ add_action( 'scry_ms_after_create_index', function ( $index ) {
     ];
     $reordered = exame_ms_reorder_searchable( $base );
 
-    // Sai cedo se o índice ao vivo já está na ordem correta
-    if ( $searchable === $reordered ) return;
+    $sortable         = is_array( $backup ) ? ( $backup['sortable_attributes'] ?? [] ) : [];
+    $desired_ranking  = [ 'words', 'typo', 'proximity', 'attributeRank', 'wordPosition', 'sort', 'exactness' ];
+    $current_ranking  = is_array( $backup ) ? ( $backup['ranking_rules'] ?? [] ) : [];
+    $needs_searchable = $searchable !== $reordered;
+    $needs_sortable   = ! in_array( 'post_date', $sortable, true );
+    $needs_ranking    = $current_ranking !== $desired_ranking;
+
+    if ( ! $needs_searchable && ! $needs_sortable && ! $needs_ranking ) return;
 
     if ( is_array( $backup ) ) {
-        $backup['searchable_attributes'] = $reordered;
+        if ( $needs_searchable ) $backup['searchable_attributes'] = $reordered;
+        if ( $needs_sortable )   $backup['sortable_attributes']   = array_values( array_unique( array_merge( $sortable, [ 'post_date' ] ) ) );
+        if ( $needs_ranking )    $backup['ranking_rules']         = $desired_ranking;
         update_option( $backup_key, $backup );
     }
 
     try {
-        $index->updateSearchableAttributes( $reordered );
+        if ( $needs_searchable ) $index->updateSearchableAttributes( $reordered );
+        if ( $needs_sortable )   $index->updateSortableAttributes( array_values( array_unique( array_merge( $sortable, [ 'post_date' ] ) ) ) );
+        if ( $needs_ranking )    $index->updateRankingRules( $desired_ranking );
     } catch ( \Exception $e ) {
         // Don't break the site over a search config issue
     }
