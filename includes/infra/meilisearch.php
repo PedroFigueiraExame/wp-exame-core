@@ -26,53 +26,65 @@ add_filter( 'scry_ms_index_prepare_document', function ( $document, $post ) {
 
 }, 10, 2 );
 
-// Scry Search sets searchableAttributes explicitly, which means our dynamically-added
-// fields are indexed but never searched. Inject taxonomy_names whenever the admin
-// saves index settings so the backup (and the live index) always includes it.
+/**
+ * Garante que taxonomy_names esteja na segunda posição da lista (logo após post_title),
+ * para que o attributeRank do Meilisearch priorize matches de categoria sobre
+ * matches em post_content/post_excerpt.
+ */
+function exame_ms_reorder_searchable( array $attrs ): array {
+    $attrs = array_values( array_unique( $attrs ) );
+
+    // Remove taxonomy_names de onde estiver
+    $attrs = array_values( array_filter( $attrs, fn( $a ) => $a !== 'taxonomy_names' ) );
+
+    // Insere logo após post_title (ou na posição 1 se post_title não existir)
+    $title_pos = array_search( 'post_title', $attrs, true );
+    $insert_at = $title_pos !== false ? $title_pos + 1 : 1;
+
+    array_splice( $attrs, $insert_at, 0, [ 'taxonomy_names' ] );
+
+    return $attrs;
+}
+
+// Injeta e reposiciona taxonomy_names sempre que o admin salva as configurações do índice
 add_filter( 'scry_ms_index_settings_backup', function ( $backup, $index_name ) {
 
     if ( ! isset( $backup['searchable_attributes'] ) || ! is_array( $backup['searchable_attributes'] ) ) {
         return $backup;
     }
 
-    if ( ! in_array( 'taxonomy_names', $backup['searchable_attributes'], true ) ) {
-        $backup['searchable_attributes'][] = 'taxonomy_names';
-    }
+    $backup['searchable_attributes'] = exame_ms_reorder_searchable( $backup['searchable_attributes'] );
 
     return $backup;
 
 }, 10, 2 );
 
-// scry_ms_after_create_index fires on every init (for new and existing indexes alike),
-// after Scry has finished restoring the backup settings. If taxonomy_names is not yet
-// in the saved backup, we push it directly to Meilisearch. A daily transient prevents
-// repeated API calls until the admin re-saves settings (which triggers the filter above
-// and permanently adds it to the backup).
+// Garante que o índice ao vivo e o backup estejam com taxonomy_names na posição correta.
+// Roda em todo init mas sai cedo se já estiver correto.
 add_action( 'scry_ms_after_create_index', function ( $index ) {
 
     $uid        = $index->getUid();
-    $backup     = get_option( 'scry_ms_index_settings_backup_' . $uid );
+    $backup_key = 'scry_ms_index_settings_backup_' . $uid;
+    $backup     = get_option( $backup_key );
     $searchable = is_array( $backup ) ? ( $backup['searchable_attributes'] ?? null ) : null;
 
-    if ( is_array( $searchable ) && in_array( 'taxonomy_names', $searchable, true ) ) {
-        return; // Backup already has it; Scry's tasks applied it
-    }
+    $base     = $searchable ?? [
+        'ID', 'post_title', 'post_content', 'post_excerpt',
+        'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt',
+        'post_author', 'post_name', 'permalink', 'categories', 'tags', 'post_meta',
+    ];
+    $reordered = exame_ms_reorder_searchable( $base );
 
-    if ( get_transient( 'exame_ms_tax_' . md5( $uid ) ) ) {
-        return;
+    // Sai cedo se o índice ao vivo já está na ordem correta
+    if ( $searchable === $reordered ) return;
+
+    if ( is_array( $backup ) ) {
+        $backup['searchable_attributes'] = $reordered;
+        update_option( $backup_key, $backup );
     }
 
     try {
-        // When there is no backup, Scry's default list was applied at index creation time
-        $base   = $searchable ?? [
-            'ID', 'post_title', 'post_content', 'post_excerpt',
-            'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt',
-            'post_author', 'post_name', 'permalink', 'categories', 'tags', 'post_meta',
-        ];
-        $base[] = 'taxonomy_names';
-
-        $index->updateSearchableAttributes( $base );
-        set_transient( 'exame_ms_tax_' . md5( $uid ), true, DAY_IN_SECONDS );
+        $index->updateSearchableAttributes( $reordered );
     } catch ( \Exception $e ) {
         // Don't break the site over a search config issue
     }
